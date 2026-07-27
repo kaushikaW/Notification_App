@@ -1,0 +1,125 @@
+# Task API
+
+A small REST API for managing tasks, written in Go with `chi` as the HTTP
+router and `bun` as the ORM, backed by PostgreSQL.
+
+## Features
+
+- Create, read, update, soft-delete tasks
+- PostgreSQL persistence via `bun` + `lib/pq`
+- Config via environment variables / `.env` file
+- Health check endpoint for readiness/liveness probes
+- Graceful shutdown on `SIGINT`/`SIGTERM`
+- Request logging, panic recovery, and CORS middleware
+
+## Requirements
+
+- Go 1.22+
+- PostgreSQL 13+
+- [goose](https://github.com/pressly/goose) (for running migrations)
+
+## Configuration
+
+Configuration is loaded from environment variables, with a local `.env`
+file used as a convenience for development (`.env` is not required in
+production — real environment variables always take precedence).
+
+Copy `.env.example` to `.env` and adjust as needed:
+
+```
+APP_PORT=8080
+
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=password
+DB_NAME=task_db
+DB_SSLMODE=disable
+```
+
+In production, set these as real environment variables (and use
+`DB_SSLMODE=require` or stronger against a managed Postgres instance)
+rather than shipping a `.env` file.
+
+## Database setup
+
+Create the database, then apply migrations with goose:
+
+```bash
+createdb task_db
+
+source .env
+
+goose -dir migrations postgres \
+  "host=$DB_HOST port=$DB_PORT user=$DB_USER password=$DB_PASSWORD dbname=$DB_NAME sslmode=$DB_SSLMODE" \
+  up
+```
+
+The schema (`migrations/00001_create_tasks.sql`) creates a single `tasks`
+table:
+
+| column      | type         | notes                          |
+|-------------|--------------|---------------------------------|
+| id          | uuid         | primary key, default `uuid_generate_v4()` |
+| title       | varchar(255) | required                        |
+| description | text         | optional                        |
+| created_by  | bigint       | required                        |
+| assigned_to | bigint       | optional                        |
+| status      | varchar(50)  | default `TODO`                  |
+| is_deleted  | boolean      | default `false`, used for soft-delete |
+
+## Running locally
+
+```bash
+go run ./cmd/api
+```
+
+The server starts on `APP_PORT` (default `8080`) and logs to stdout.
+
+## Building for production
+
+```bash
+go build -o bin/api ./cmd/api
+./bin/api
+```
+
+Run the resulting binary with the environment variables above set in
+your deployment environment (systemd unit, container, etc.). The
+process exits non-zero and logs a clear error if it can't reach
+Postgres on startup, and shuts down gracefully on `SIGTERM`/`SIGINT`
+so it's safe to run under an orchestrator or process supervisor.
+
+## API
+
+Base path: `/`
+
+Swagger UI is available at `/swagger/`, and the raw OpenAPI document is served at `/docs/openapi.yaml`.
+
+| Method | Path         | Description                     |
+|--------|--------------|----------------------------------|
+| GET    | `/healthz`   | Health check (also pings the DB) |
+| POST   | `/tasks`     | Create a task                    |
+| GET    | `/tasks`     | List tasks (excludes soft-deleted) |
+| GET    | `/tasks/{id}`| Get a task by id                 |
+| PUT    | `/tasks/{id}`| Update a task                    |
+| DELETE | `/tasks/{id}`| Soft-delete a task               |
+
+### Example
+
+```bash
+curl -X POST http://localhost:8080/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Write report","description":"Q3 summary","created_by":1}'
+```
+
+Response:
+
+```json
+{
+  "id": "ae0ee88d-cb7b-4d95-b755-5156eaaac346",
+  "title": "Write report",
+  "description": "Q3 summary",
+  "created_by": 1,
+  "status": "TODO"
+}
+```

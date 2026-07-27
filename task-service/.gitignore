@@ -1,0 +1,10 @@
+# binaries
+/bin/
+/tmp/
+
+# local env
+.env
+
+# editor/OS
+.DS_Store
+*.swp

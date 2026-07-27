@@ -1,0 +1,46 @@
+# ==========================
+# Build Stage
+# ==========================
+FROM golang:1.25-alpine AS builder
+
+WORKDIR /app
+
+# Install git (required for some Go modules)
+RUN apk add --no-cache git
+
+# Cache dependencies
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source
+COPY . .
+
+# Build binary
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-s -w" \
+    -o task-service \
+    ./cmd/api
+
+# ==========================
+# Runtime Stage
+# ==========================
+FROM alpine:3.22
+
+WORKDIR /app
+
+# Install certificates for HTTPS requests
+RUN apk add --no-cache ca-certificates && \
+    addgroup -S app && \
+    adduser -S app -G app
+
+# Copy binary
+COPY --from=builder /app/task-service .
+
+# Copy OpenAPI documentation (if your app serves it)
+COPY --from=builder /app/internal/docs ./internal/docs
+
+USER app
+
+EXPOSE 8080
+
+ENTRYPOINT ["./task-service"]

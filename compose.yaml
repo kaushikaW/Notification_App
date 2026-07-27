@@ -1,0 +1,195 @@
+services:
+
+  # ==========================
+  # Auth Database
+  # ==========================
+  auth-postgres:
+    image: postgres:16-alpine
+    container_name: auth-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 4562
+      POSTGRES_DB: auth_db
+
+    ports:
+      - "5434:5432"
+
+    volumes:
+      - auth-postgres-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - microservice-network
+
+
+
+  # ==========================
+  # Task Database
+  # ==========================
+  task-postgres:
+    image: postgres:16-alpine
+    container_name: task-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 4562
+      POSTGRES_DB: task_db
+
+    ports:
+      - "5435:5432"
+
+    volumes:
+      - task-postgres-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d task_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - microservice-network
+
+
+
+  # ==========================
+  # Task Database Migration
+  # ==========================
+  task-migration:
+
+    build:
+      context: ./task-service
+      dockerfile: Dockerfile.migration
+
+    container_name: task-migration
+
+    command:
+      [
+        "goose",
+        "-dir",
+        "/app/migrations",
+        "postgres",
+        "host=task-postgres port=5432 user=user password=4562 dbname=task_db sslmode=disable",
+        "up"
+      ]
+
+    depends_on:
+      task-postgres:
+        condition: service_healthy
+
+    networks:
+      - microservice-network
+
+
+
+  # ==========================
+  # Spring Boot Auth Service
+  # ==========================
+  auth-service:
+
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+
+    container_name: auth-service
+
+    restart: unless-stopped
+
+    ports:
+      - "8080:8080"
+
+    environment:
+
+      DATABASE_URL: jdbc:postgresql://auth-postgres:5432/auth_db
+      DATABASE_USERNAME: user
+      DATABASE_PASSWORD: 4562
+
+      JWT_SECRET: ThisIsASecretKeyForJwtAuthenticationMustBeLongEnough123456
+      JWT_EXPIRATION_MS: 86400000
+
+    depends_on:
+      auth-postgres:
+        condition: service_healthy
+
+    networks:
+      - microservice-network
+
+
+
+  # ==========================
+  # Go Task Service
+  # ==========================
+  task-service:
+
+    build:
+      context: ./task-service
+      dockerfile: Dockerfile
+
+    container_name: task-service
+
+    restart: unless-stopped
+
+    ports:
+      - "8088:8088"
+
+    environment:
+
+      APP_PORT: 8088
+
+      DB_HOST: task-postgres
+      DB_PORT: 5432
+      DB_USER: user
+      DB_PASSWORD: 4562
+      DB_NAME: task_db
+      DB_SSLMODE: disable
+
+      JWT_SECRET: ThisIsASecretKeyForJwtAuthenticationMustBeLongEnough123456
+
+      AUTH_SERVICE_URL: http://auth-service:8080
+
+
+    depends_on:
+
+      task-postgres:
+        condition: service_healthy
+
+      task-migration:
+        condition: service_completed_successfully
+
+      auth-service:
+        condition: service_started
+
+
+    networks:
+      - microservice-network
+
+
+
+# ==========================
+# Volumes
+# ==========================
+
+volumes:
+
+  auth-postgres-data:
+
+  task-postgres-data:
+
+
+
+# ==========================
+# Network
+# ==========================
+
+networks:
+
+  microservice-network:
+    driver: bridge
