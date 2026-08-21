@@ -1,0 +1,41 @@
+---
+- name: Configure Auth Database Server
+  hosts: auth-db-server
+  become: yes
+
+  tasks:
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Docker
+      apt:
+        name: docker.io
+        state: present
+
+    - name: Start and enable Docker
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Pull PostgreSQL image
+      community.docker.docker_image:
+        name: postgres:16-alpine
+        source: pull
+
+    - name: Run PostgreSQL container
+      community.docker.docker_container:
+        name: auth-postgres
+        image: postgres:16-alpine
+        state: started
+        restart_policy: unless-stopped
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: "4562"
+          POSTGRES_DB: auth_db
+        ports:
+          - "5432:5432"
+        volumes:
+          - auth-postgres-data:/var/lib/postgresql/data
